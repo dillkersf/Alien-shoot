@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LASER DEFENSE // CHARGE & BLAST</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000; overflow: hidden;
+    font-family: 'Share Tech Mono', monospace; color: #0ff;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    cursor: none;
+  }
+  #gameCanvas { display: block; }
+
+  #hud-top {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 24px;
+    background: rgba(0,255,255,0.05); border: 1px solid rgba(0,255,255,0.2);
+    padding: 8px 24px; border-radius: 4px; backdrop-filter: blur(4px);
+    pointer-events: none;
+  }
+  #hud-top .label { font-family:'Orbitron',sans-serif; font-size:11px; color:rgba(0,255,255,0.5); letter-spacing:3px; }
+  #hud-top .value { font-family:'Orbitron',sans-serif; font-size:18px; color:#0ff; text-shadow:0 0 12px #0ff; }
+  #hud-top .divider { width:1px; height:30px; background:rgba(0,255,255,0.2); }
+
+  #charge-container {
+    position: fixed; bottom: 180px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px; width: 340px;
+    pointer-events: none;
+  }
+  #charge-label { font-family:'Orbitron',sans-serif; font-size:10px; letter-spacing:4px; color:rgba(0,255,255,0.6); }
+  #charge-bar-bg {
+    width:100%; height:18px; background:rgba(0,0,0,0.6);
+    border:1px solid rgba(0,255,255,0.3); border-radius:2px; overflow:hidden; position:relative;
+  }
+  #charge-bar-fill {
+    height:100%; width:0%;
+    background:linear-gradient(90deg,#003,#0ff);
+    position:relative; box-shadow:0 0 20px rgba(0,255,255,0.8); transition:width 0.05s linear;
+  }
+  #charge-bar-fill::after {
+    content:''; position:absolute; right:0; top:0; width:4px; height:100%;
+    background:white; box-shadow:0 0 10px #0ff,0 0 20px #0ff;
+  }
+  #charge-bar-fill.maxed {
+    background:linear-gradient(90deg,#f0f,#ff0,#f00);
+    animation:pulseMax 0.3s ease-in-out infinite; box-shadow:0 0 30px rgba(255,50,50,0.9);
+  }
+  #charge-timer { font-family:'Orbitron',sans-serif; font-size:13px; color:#0ff; text-shadow:0 0 8px #0ff; letter-spacing:2px; }
+  @keyframes pulseMax { 0%,100%{opacity:1} 50%{opacity:0.7} }
+
+  #facecam-wrapper {
+    position:fixed; bottom:28px; left:50%; transform:translateX(-50%);
+    width:110px; height:110px; border-radius:50%; overflow:hidden;
+    border:2px solid rgba(0,255,100,0.5);
+    box-shadow:0 0 20px rgba(0,255,100,0.3),inset 0 0 20px rgba(0,0,0,0.5); z-index:20;
+  }
+  #facecam {
+    width:110px; height:110px; object-fit:cover; transform:scaleX(-1);
+    filter:saturate(0.3) hue-rotate(90deg) brightness(0.8) contrast(1.2) sepia(0.3) drop-shadow(0 0 4px #0f0);
+  }
+  #green-scan {
+    position:absolute; top:0; left:0; width:100%; height:4px;
+    background:rgba(0,255,100,0.4); animation:scan 2.5s linear infinite; pointer-events:none;
+  }
+  @keyframes scan { 0%{top:0} 100%{top:100%} }
+  #facecam-hud {
+    position:absolute; top:0; left:0; width:100%; height:100%; border-radius:50%;
+    border:1px solid rgba(0,255,100,0.2);
+    background:radial-gradient(circle at center,transparent 40%,rgba(0,20,0,0.6) 100%);
+    pointer-events:none;
+  }
+
+  #action-status {
+    position:fixed; bottom:155px; left:50%; transform:translateX(-50%);
+    font-family:'Orbitron',sans-serif; font-size:11px; letter-spacing:3px;
+    padding:4px 16px; border-radius:2px; text-align:center; pointer-events:none;
+  }
+  #action-status.charging { color:#0ff; text-shadow:0 0 10px #0ff; border:1px solid rgba(0,255,255,0.4); background:rgba(0,255,255,0.05); }
+  #action-status.shooting { color:#f00; text-shadow:0 0 10px #f44; border:1px solid rgba(255,50,50,0.5); background:rgba(255,0,0,0.05); }
+  #action-status.idle { color:rgba(0,255,255,0.3); border:1px solid rgba(0,255,255,0.1); }
+
+  #game-over {
+    display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+    background:rgba(0,0,0,0.85); z-index:100;
+    flex-direction:column; align-items:center; justify-content:center; gap:20px;
+  }
+  #game-over.show { display:flex; }
+  #game-over h1 { font-family:'Orbitron',sans-serif; font-size:48px; color:#f00; text-shadow:0 0 30px #f00; letter-spacing:6px; animation:flicker 1s ease-in-out infinite; }
+  @keyframes flicker { 0%,100%{opacity:1} 50%{opacity:0.7} }
+  #game-over p { font-family:'Share Tech Mono',monospace; color:rgba(0,255,255,0.6); font-size:14px; letter-spacing:2px; }
+  #restart-btn {
+    font-family:'Orbitron',sans-serif; font-size:14px; letter-spacing:3px; padding:12px 32px;
+    background:transparent; border:1px solid #0ff; color:#0ff; cursor:pointer;
+    text-shadow:0 0 10px #0ff; box-shadow:0 0 20px rgba(0,255,255,0.2); transition:all 0.2s;
+  }
+  #restart-btn:hover { background:rgba(0,255,255,0.1); box-shadow:0 0 30px rgba(0,255,255,0.4); }
+
+  #proximity-warning {
+    display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+    font-family:'Orbitron',sans-serif; font-size:13px; color:#f60;
+    text-shadow:0 0 15px #f60; letter-spacing:4px; animation:blink 0.4s linear infinite;
+    pointer-events:none; z-index:50;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  #model-status {
+    position:fixed; top:16px; right:16px; font-size:10px; letter-spacing:2px;
+    padding:4px 10px; border-radius:2px; border:1px solid rgba(0,255,100,0.3);
+    color:rgba(0,255,100,0.6); background:rgba(0,0,0,0.5); pointer-events:none;
+  }
+  #aim-hint {
+    position:fixed; top:16px; left:16px; font-size:10px; letter-spacing:2px;
+    padding:4px 10px; border-radius:2px; border:1px solid rgba(0,255,255,0.2);
+    color:rgba(0,255,255,0.4); background:rgba(0,0,0,0.5); pointer-events:none;
+  }
+</style>
+</head>
+<body>
+
+<div id="hud-top">
+  <div><div class="label">Score</div><div class="value" id="score-display">0000</div></div>
+  <div class="divider"></div>
+  <div><div class="label">Wave</div><div class="value" id="wave-display">01</div></div>
+  <div class="divider"></div>
+  <div><div class="label">Kills</div><div class="value" id="kills-display">00</div></div>
+</div>
+<div id="model-status">● MODEL LOADING...</div>
+<div id="aim-hint">🎯 MOUSE = AIM SHIP</div>
+<canvas id="gameCanvas"></canvas>
+
+<div id="charge-container">
+  <div id="charge-label">⚡ LASER CHARGE ⚡</div>
+  <div id="charge-bar-bg"><div id="charge-bar-fill"></div></div>
+  <div id="charge-timer">0.0s stored</div>
+</div>
+<div id="action-status" class="idle">STANDBY</div>
+
+<div id="facecam-wrapper">
+  <video id="facecam" autoplay playsinline muted></video>
+  <div id="green-scan"></div>
+  <div id="facecam-hud"></div>
+</div>
+
+<div id="proximity-warning">⚠ BREACH IMMINENT ⚠</div>
+
+<div id="game-over">
+  <h1>GAME OVER</h1>
+  <p id="final-score">SCORE: 0000</p>
+  <button id="restart-btn" onclick="restartGame()">[ RESTART ]</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.2.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js"></script>
+<script>
+const MODEL_URL = 'https://teachablemachine.withgoogle.com/models/7BaciVNGh/';
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const FPS = 60;
+
+function resize() {
+  canvas.width  = Math.min(window.innerWidth,  900);
+  canvas.height = Math.min(window.innerHeight, 700);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── STATE ──────────────────────────────────────────────────────────────────
+let score=0, wave=1, kills=0;
+let chargeSeconds=0;              // stored beam-time in seconds
+const MAX_CHARGE = 10;            // max 10 s
+const CHARGE_RATE   = 1/FPS;     // gain 1 s per real second while charging
+const DRAIN_RATE    = 1/FPS;     // spend 1 s per real second while shooting
+const PASSIVE_DRAIN = 0.03/FPS;  // tiny bleed when idle
+
+let isCharging=false, isShooting=false, beamActive=false;
+let gameRunning=true, frameCount=0;
+let aliens=[], particles=[], explosions=[], stars=[];
+let alienSpawnInterval=180, alienSpawnCounter=0, alienSpeed=0.5;
+let model;
+
+// ── MOUSE AIM ──────────────────────────────────────────────────────────────
+let mouseX=canvas.width/2, mouseY=0;
+window.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = e.clientX - r.left;
+  mouseY = e.clientY - r.top;
+});
+
+// ── STARS / BG ─────────────────────────────────────────────────────────────
+for(let i=0;i<200;i++) stars.push({
+  x:Math.random(), y:Math.random(),
+  r:Math.random()*1.5+0.3,
+  twinkle:Math.random()*Math.PI*2,
+  speed:Math.random()*0.02+0.005
+});
+const nebulae=[
+  {x:0.1,y:0.2,r:180,color:'rgba(60,0,100,0.15)'},
+  {x:0.85,y:0.6,r:150,color:'rgba(0,30,100,0.12)'},
+  {x:0.5,y:0.1,r:200,color:'rgba(0,60,80,0.10)'},
+];
+
+function drawBackground(){
+  const W=canvas.width,H=canvas.height;
+  ctx.fillStyle='#000005'; ctx.fillRect(0,0,W,H);
+  nebulae.forEach(n=>{
+    const g=ctx.createRadialGradient(n.x*W,n.y*H,0,n.x*W,n.y*H,n.r);
+    g.addColorStop(0,n.color); g.addColorStop(1,'transparent');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(n.x*W,n.y*H,n.r,0,Math.PI*2); ctx.fill();
+  });
+  stars.forEach(s=>{
+    s.twinkle+=s.speed;
+    const a=0.4+0.6*Math.abs(Math.sin(s.twinkle));
+    ctx.fillStyle=`rgba(200,230,255,${a})`;
+    ctx.beginPath(); ctx.arc(s.x*canvas.width,s.y*canvas.height,s.r,0,Math.PI*2); ctx.fill();
+  });
+  const hg=ctx.createLinearGradient(0,H*0.7,0,H);
+  hg.addColorStop(0,'transparent'); hg.addColorStop(1,'rgba(0,40,80,0.3)');
+  ctx.fillStyle=hg; ctx.fillRect(0,H*0.7,W,H*0.3);
+}
+
+// ── SHIP ───────────────────────────────────────────────────────────────────
+function shipPos(){ return {x:canvas.width/2, y:canvas.height-80}; }
+
+function aimAngle(){
+  const s=shipPos();
+  return Math.atan2(mouseY-s.y, mouseX-s.x);
+}
+
+function drawSpaceship(){
+  const s=shipPos(), angle=aimAngle();
+  // default nose = up (-PI/2); rotate so nose points toward cursor
+  const rot = angle + Math.PI/2;
+  const t=frameCount*0.02;
+  ctx.save();
+  ctx.translate(s.x,s.y);
+  ctx.rotate(rot);
+
+  // engine glow
+  const eg=ctx.createRadialGradient(0,30,0,0,30,60);
+  eg.addColorStop(0,'rgba(0,180,255,0.5)'); eg.addColorStop(0.4,'rgba(0,80,200,0.15)'); eg.addColorStop(1,'transparent');
+  ctx.fillStyle=eg; ctx.beginPath(); ctx.arc(0,30,60,0,Math.PI*2); ctx.fill();
+
+  // flame
+  ctx.save(); ctx.translate(0,30);
+  const fh=20+Math.sin(t*8)*8;
+  const fg=ctx.createLinearGradient(0,0,0,fh);
+  fg.addColorStop(0,'rgba(0,200,255,0.9)'); fg.addColorStop(0.5,'rgba(0,100,255,0.5)'); fg.addColorStop(1,'transparent');
+  ctx.fillStyle=fg;
+  ctx.beginPath(); ctx.moveTo(-8,0); ctx.lineTo(8,0); ctx.lineTo(0,fh); ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  // main hull
+  ctx.fillStyle='#1a2a3a'; ctx.strokeStyle='#0cf'; ctx.lineWidth=1.5;
+  ctx.beginPath();
+  ctx.moveTo(0,-45); ctx.lineTo(22,-10); ctx.lineTo(35,20); ctx.lineTo(18,28);
+  ctx.lineTo(0,22); ctx.lineTo(-18,28); ctx.lineTo(-35,20); ctx.lineTo(-22,-10);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle='#0d1c2c';
+  ctx.beginPath();
+  ctx.moveTo(0,-35); ctx.lineTo(14,-8); ctx.lineTo(22,15);
+  ctx.lineTo(0,18); ctx.lineTo(-22,15); ctx.lineTo(-14,-8);
+  ctx.closePath(); ctx.fill();
+
+  ctx.strokeStyle='rgba(0,200,255,0.6)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(0,-40); ctx.lineTo(0,20); ctx.stroke();
+  ctx.strokeStyle='#0cf';
+  [-1,1].forEach(sd=>{
+    ctx.beginPath(); ctx.moveTo(sd*12,0); ctx.lineTo(sd*30,18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sd*8,-15); ctx.lineTo(sd*26,5); ctx.stroke();
+  });
+
+  // cockpit
+  const cg=ctx.createRadialGradient(0,-5,0,0,-5,18);
+  cg.addColorStop(0,'rgba(0,60,0,0)'); cg.addColorStop(0.7,'rgba(0,40,0,0.3)'); cg.addColorStop(1,'rgba(0,200,80,0.5)');
+  ctx.fillStyle=cg; ctx.strokeStyle='rgba(0,255,100,0.7)'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(0,-5,18,0,Math.PI*2); ctx.fill(); ctx.stroke();
+
+  // cannon tip
+  ctx.fillStyle='#0cf'; ctx.shadowColor='#0cf'; ctx.shadowBlur=beamActive?25:6;
+  ctx.beginPath(); ctx.arc(0,-45,4,0,Math.PI*2); ctx.fill(); ctx.shadowBlur=0;
+
+  // wingtip lights
+  [-35,35].forEach(x=>{
+    const bl=Math.sin(t*3)>0;
+    ctx.fillStyle=bl?'rgba(255,50,50,0.9)':'rgba(255,50,50,0.2)';
+    ctx.beginPath(); ctx.arc(x,20,3,0,Math.PI*2); ctx.fill();
+  });
+  ctx.restore();
+}
+
+// ── BEAM ───────────────────────────────────────────────────────────────────
+function drawBeam(){
+  if(!beamActive) return;
+  const s=shipPos(), angle=aimAngle();
+  const chargeFrac=Math.min(chargeSeconds/MAX_CHARGE,1);
+  const bw=5+chargeFrac*14;
+  const blen=Math.max(canvas.width,canvas.height)*2;
+  const cosA=Math.cos(angle), sinA=Math.sin(angle);
+
+  ctx.save();
+  ctx.translate(s.x,s.y);
+  ctx.rotate(angle);
+
+  // outer glow
+  ctx.globalAlpha=0.25+Math.random()*0.08;
+  const og=ctx.createLinearGradient(0,0,blen,0);
+  og.addColorStop(0,'rgba(0,255,255,0.7)'); og.addColorStop(0.4,'rgba(0,255,255,0.3)'); og.addColorStop(1,'transparent');
+  ctx.fillStyle=og; ctx.fillRect(0,-bw*3,blen,bw*6);
+
+  // core
+  ctx.globalAlpha=1; ctx.shadowColor='#0ff'; ctx.shadowBlur=30;
+  const bg2=ctx.createLinearGradient(0,0,blen,0);
+  bg2.addColorStop(0,'rgba(150,255,255,1)'); bg2.addColorStop(0.5,'rgba(0,255,255,0.9)'); bg2.addColorStop(1,'transparent');
+  ctx.fillStyle=bg2; ctx.fillRect(0,-bw/2,blen,bw);
+
+  ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fillRect(0,-bw*0.18,blen*0.6,bw*0.36);
+  ctx.shadowBlur=0;
+
+  // sparkles
+  for(let i=0;i<4;i++){
+    ctx.fillStyle='rgba(200,255,255,0.8)';
+    ctx.beginPath(); ctx.arc(Math.random()*blen*0.7,(Math.random()-0.5)*bw,Math.random()*2+1,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
+  // hit detection: project each alien onto beam ray
+  aliens = aliens.filter(alien=>{
+    const W=canvas.width;
+    const ax=alien.x*W-s.x, ay=alien.y-s.y;
+    const along = ax*cosA + ay*sinA;
+    const perp   = Math.abs(-ax*sinA + ay*cosA);
+    if(along>0 && perp < bw*2.5+alien.size*0.8){
+      spawnExplosion(alien.x*W, alien.y, alien.color);
+      score+=100; kills++;
+      return false;
+    }
+    return true;
+  });
+}
+
+// ── AIM GUIDE LINE ─────────────────────────────────────────────────────────
+function drawAimLine(){
+  if(chargeSeconds<0.05) return;
+  const s=shipPos(), a=aimAngle();
+  const len=Math.max(canvas.width,canvas.height)*2;
+  ctx.save();
+  ctx.strokeStyle=beamActive?'rgba(0,255,255,0.12)':'rgba(0,255,255,0.05)';
+  ctx.lineWidth=1; ctx.setLineDash([5,12]);
+  ctx.beginPath();
+  ctx.moveTo(s.x,s.y);
+  ctx.lineTo(s.x+Math.cos(a)*len, s.y+Math.sin(a)*len);
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// ── CROSSHAIR ──────────────────────────────────────────────────────────────
+function drawCrosshair(){
+  const r=14, gap=5;
+  ctx.save();
+  ctx.translate(mouseX,mouseY);
+  ctx.strokeStyle=beamActive?'rgba(255,80,80,0.9)':'rgba(0,255,255,0.7)';
+  ctx.lineWidth=1.5;
+  [[- r-gap,0,-gap,0],[gap,0,r+gap,0],[0,-r-gap,0,-gap],[0,gap,0,r+gap]].forEach(([x1,y1,x2,y2])=>{
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  });
+  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.stroke();
+  ctx.fillStyle=beamActive?'rgba(255,80,80,1)':'rgba(0,255,255,0.9)';
+  ctx.beginPath(); ctx.arc(0,0,2,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+// ── ALIEN ──────────────────────────────────────────────────────────────────
+function drawAlien(alien){
+  const W=canvas.width;
+  ctx.save();
+  ctx.translate(alien.x*W, alien.y);
+  const t=frameCount*0.05+alien.phase;
+  ctx.translate(0,Math.sin(t*2)*3);
+  ctx.scale(0.9+Math.sin(t*4)*0.1, 0.9+Math.sin(t*4)*0.1);
+  const sz=alien.size;
+
+  const gg=ctx.createRadialGradient(0,0,0,0,0,sz*1.5);
+  gg.addColorStop(0,'rgba(150,0,0,0)'); gg.addColorStop(0.6,'rgba(100,0,20,0.2)'); gg.addColorStop(1,'transparent');
+  ctx.fillStyle=gg; ctx.beginPath(); ctx.arc(0,0,sz*1.5,0,Math.PI*2); ctx.fill();
+
+  ctx.fillStyle=alien.color; ctx.strokeStyle='rgba(255,100,0,0.4)'; ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let i=0;i<8;i++){
+    const a=(i/8)*Math.PI*2, w=sz*(0.8+0.2*Math.sin(t*3+i*1.3));
+    i===0?ctx.moveTo(Math.cos(a)*w,Math.sin(a)*w):ctx.lineTo(Math.cos(a)*w,Math.sin(a)*w);
+  }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  const ig=ctx.createRadialGradient(0,0,0,0,0,sz*0.5);
+  ig.addColorStop(0,'rgba(255,50,0,0.6)'); ig.addColorStop(1,'transparent');
+  ctx.fillStyle=ig; ctx.beginPath(); ctx.arc(0,0,sz*0.5,0,Math.PI*2); ctx.fill();
+
+  [[-sz*0.3,-sz*0.2],[sz*0.3,-sz*0.2],[0,-sz*0.4]].forEach(([ex,ey])=>{
+    ctx.fillStyle='rgba(255,255,100,0.9)'; ctx.beginPath(); ctx.ellipse(ex,ey,sz*0.12,sz*0.15,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#000'; ctx.beginPath(); ctx.ellipse(ex,ey+sz*0.02,sz*0.06,sz*0.1,Math.sin(t)*0.3,0,Math.PI*2); ctx.fill();
+    ctx.shadowColor='rgba(255,200,0,0.8)'; ctx.shadowBlur=6;
+    ctx.fillStyle='rgba(255,200,0,0.3)'; ctx.beginPath(); ctx.ellipse(ex,ey,sz*0.14,sz*0.17,0,0,Math.PI*2); ctx.fill();
+    ctx.shadowBlur=0;
+  });
+
+  for(let i=0;i<6;i++){
+    const ba=(i/6)*Math.PI*2;
+    const sx=Math.cos(ba)*sz*0.7, sy=Math.sin(ba)*sz*0.7;
+    const ex2=Math.cos(ba+Math.sin(t+i)*0.5)*sz*1.6, ey2=Math.sin(ba+Math.sin(t+i)*0.5)*sz*1.6;
+    const cpx=(sx+ex2)/2+Math.cos(ba+Math.PI/2)*sz*0.4*Math.sin(t*2+i);
+    const cpy=(sy+ey2)/2+Math.sin(ba+Math.PI/2)*sz*0.4*Math.sin(t*2+i);
+    ctx.strokeStyle=alien.color; ctx.lineWidth=sz*0.08; ctx.lineCap='round';
+    ctx.beginPath(); ctx.moveTo(sx,sy); ctx.quadraticCurveTo(cpx,cpy,ex2,ey2); ctx.stroke();
+  }
+
+  ctx.strokeStyle='rgba(255,50,0,0.8)'; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.arc(0,sz*0.25,sz*0.3,0.2,Math.PI-0.2); ctx.stroke();
+  for(let i=0;i<4;i++){
+    const tx=-sz*0.2+i*sz*0.13;
+    ctx.fillStyle='rgba(255,220,180,0.8)';
+    ctx.beginPath(); ctx.moveTo(tx,sz*0.25); ctx.lineTo(tx+sz*0.05,sz*0.38); ctx.lineTo(tx+sz*0.1,sz*0.25); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function spawnAlien(){
+  const cols=5, col=Math.floor(Math.random()*cols);
+  const colors=['#4a0000','#2d0040','#003300','#001a4a','#3a1a00'];
+  aliens.push({
+    x:(col+0.5)/cols, y:-40,
+    size:22+Math.random()*12,
+    speed:alienSpeed*(0.8+Math.random()*0.4),
+    color:colors[Math.floor(Math.random()*colors.length)],
+    phase:Math.random()*Math.PI*2
+  });
+}
+
+function spawnExplosion(x,y,color){
+  for(let i=0;i<24;i++){
+    const a=Math.random()*Math.PI*2, sp=1+Math.random()*4;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:1,decay:0.03+Math.random()*0.03,size:2+Math.random()*4,color});
+  }
+  explosions.push({x,y,r:5,maxR:60,life:1,color});
+}
+
+function updateParticles(){
+  particles=particles.filter(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.vy+=0.1; p.life-=p.decay;
+    if(p.life<=0) return false;
+    ctx.globalAlpha=p.life;
+    ctx.fillStyle=p.life>0.5?'#ff8800':p.color;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.size*p.life,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha=1; return true;
+  });
+  explosions=explosions.filter(e=>{
+    e.r+=(e.maxR-e.r)*0.2; e.life-=0.05;
+    if(e.life<=0) return false;
+    ctx.save(); ctx.globalAlpha=e.life*0.4;
+    const g=ctx.createRadialGradient(e.x,e.y,0,e.x,e.y,e.r);
+    g.addColorStop(0,'rgba(255,255,100,0.8)'); g.addColorStop(0.4,'rgba(255,100,0,0.5)'); g.addColorStop(1,'transparent');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(e.x,e.y,e.r,0,Math.PI*2); ctx.fill();
+    ctx.restore(); return true;
+  });
+}
+
+function updateHUD(){
+  document.getElementById('score-display').textContent=String(score).padStart(4,'0');
+  document.getElementById('wave-display').textContent=String(wave).padStart(2,'0');
+  document.getElementById('kills-display').textContent=String(kills).padStart(2,'0');
+
+  const pct=Math.min(chargeSeconds/MAX_CHARGE,1)*100;
+  const cf=document.getElementById('charge-bar-fill');
+  cf.style.width=pct+'%';
+  cf.classList.toggle('maxed',chargeSeconds>=MAX_CHARGE);
+  document.getElementById('charge-timer').textContent=chargeSeconds.toFixed(1)+'s stored';
+
+  const st=document.getElementById('action-status');
+  if(isCharging){ st.textContent='⚡ CHARGING LASER ⚡'; st.className='action-status charging'; }
+  else if(beamActive){ st.textContent='🔴 FIRING BEAM 🔴'; st.className='action-status shooting'; }
+  else{ st.textContent='STANDBY'; st.className='action-status idle'; }
+
+  const hasDanger=aliens.some(a=>a.y>canvas.height-200);
+  document.getElementById('proximity-warning').style.display=hasDanger?'block':'none';
+}
+
+function checkWave(){
+  if(kills>=wave*8){ wave++; alienSpeed=0.5+wave*0.15; alienSpawnInterval=Math.max(60,180-wave*20); }
+}
+
+function triggerGameOver(){
+  gameRunning=false;
+  document.getElementById('final-score').textContent='SCORE: '+String(score).padStart(4,'0')+'  |  KILLS: '+kills;
+  document.getElementById('game-over').classList.add('show');
+}
+
+function restartGame(){
+  score=0; wave=1; kills=0; chargeSeconds=0; beamActive=false;
+  aliens=[]; particles=[]; explosions=[]; alienSpeed=0.5;
+  alienSpawnInterval=180; alienSpawnCounter=0; frameCount=0; gameRunning=true;
+  document.getElementById('game-over').classList.remove('show');
+}
+
+// ── MAIN LOOP ──────────────────────────────────────────────────────────────
+function gameLoop(){
+  requestAnimationFrame(gameLoop);
+  if(!gameRunning) return;
+  frameCount++;
+  const H=canvas.height;
+  ctx.clearRect(0,0,canvas.width,H);
+
+  drawBackground();
+
+  alienSpawnCounter++;
+  if(alienSpawnCounter>=alienSpawnInterval){ spawnAlien(); alienSpawnCounter=0; }
+
+  aliens=aliens.filter(alien=>{
+    alien.y+=alien.speed;
+    if(alien.y>H-60){ triggerGameOver(); return false; }
+    drawAlien(alien); return true;
+  });
+
+  drawAimLine();
+  drawSpaceship();
+  drawBeam();
+  updateParticles();
+  drawCrosshair();
+
+  // ── CHARGE / SHOOT TIMING ─────────────────────────────────────────────
+  // 1 second of charging stores 1 second of beam time
+  if(isCharging && chargeSeconds < MAX_CHARGE){
+    chargeSeconds = Math.min(MAX_CHARGE, chargeSeconds + CHARGE_RATE);
+  }
+
+  if(isShooting && chargeSeconds > 0){
+    beamActive = true;
+    chargeSeconds = Math.max(0, chargeSeconds - DRAIN_RATE);
+    if(chargeSeconds <= 0) beamActive = false;
+  } else if(!isShooting){
+    beamActive = false;
+    if(!isCharging) chargeSeconds = Math.max(0, chargeSeconds - PASSIVE_DRAIN);
+  }
+
+  checkWave();
+  updateHUD();
+}
+
+// ── WEBCAM ─────────────────────────────────────────────────────────────────
+async function setupWebcam(){
+  const v=document.getElementById('facecam');
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({video:{width:224,height:224,facingMode:'user'}});
+    v.srcObject=s; v.play();
+  }catch(e){ console.warn('No webcam:',e); }
+}
+
+// ── MODEL ──────────────────────────────────────────────────────────────────
+async function loadModel(){
+  const el=document.getElementById('model-status');
+  try{
+    model=await tmImage.load(MODEL_URL+'model.json', MODEL_URL+'metadata.json');
+    el.textContent='● MODEL ACTIVE';
+    el.style.color='rgba(0,255,100,0.8)'; el.style.borderColor='rgba(0,255,100,0.4)';
+    predictLoop();
+  }catch(e){
+    el.textContent='⚠ MODEL ERROR'; el.style.color='rgba(255,100,0,0.8)'; console.error(e);
+  }
+}
+
+async function predictLoop(){
+  if(!model) return;
+  const v=document.getElementById('facecam');
+  if(v.readyState>=2){
+    try{
+      const preds=await model.predict(v);
+      let sc=0,cc=0;
+      preds.forEach(p=>{
+        const n=p.className.toLowerCase();
+        if(n.includes('shoot')) sc=p.probability;
+        else if(n.includes('charge')) cc=p.probability;
+      });
+      const thr=0.65;
+      isCharging=cc>thr; isShooting=sc>thr;
+    }catch(e){}
+  }
+  setTimeout(predictLoop,80);
+}
+
+setupWebcam();
+loadModel();
+gameLoop();
+</script>
+</body>
+</html>
